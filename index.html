@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<title>FX Planner | 3D effects previsualisation</title>
+<meta name="description" content="Place effects on a virtual set, time them on a cue timeline and preview the sequence in 3D.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="app.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header>
+  <strong>FX Planner</strong>
+  <input id="title" aria-label="Scene name" maxlength="60">
+  <div class="actions">
+    <button id="example">Load example</button>
+    <button id="clear">Empty set</button>
+    <button id="import">Import</button>
+    <button id="export">Export</button>
+    <button id="print" class="primary">Print cue sheet</button>
+    <input id="file" type="file" accept="application/json,.json" hidden>
+  </div>
+</header>
+<main>
+  <aside class="palette" aria-label="Add to set">
+    <h2>Effects</h2><div id="effects" class="tools two"></div>
+    <h2>Scenery</h2><div id="scenery" class="tools two"></div>
+    <h2>People and cameras</h2><div id="markers" class="tools two"></div>
+    <p class="hint">Pick one, then click the floor.</p>
+  </aside>
+  <section class="viewport" aria-label="3D view of the set">
+    <canvas id="view"></canvas>
+    <div id="labels" aria-hidden="true"></div>
+    <div class="views" role="group" aria-label="Camera view">
+      <button data-view="orbit" aria-pressed="true">Orbit</button>
+      <button data-view="top" aria-pressed="false">Top</button>
+      <button data-view="camera" aria-pressed="false">Through camera</button>
+    </div>
+    <p id="status" role="status">Drag to orbit, scroll to zoom, drag an item to move it.</p>
+  </section>
+  <aside class="side">
+    <section aria-labelledby="sel-h"><h2 id="sel-h">Selected</h2><div id="inspector"></div></section>
+    <section aria-labelledby="warn-h"><h2 id="warn-h">Standoff check</h2><ul id="warnings"></ul></section>
+  </aside>
+</main>
+<footer class="timeline">
+  <div class="transport">
+    <button id="play" class="primary">Play</button>
+    <button id="rewind">Rewind</button>
+    <output id="clock">0.0 s</output>
+    <label>Scene length <input id="length" type="number" min="5" max="300" step="1"> s</label>
+  </div>
+  <input id="scrub" type="range" min="0" step="0.05" value="0" aria-label="Playhead">
+  <div id="tracks"></div>
+  <p class="note">A planning and preview tool only. It does not control hardware, and ring sizes are whatever you enter, not safety standards.</p>
+</footer>
+<section id="sheet"></section>
+</body>
+</html>
