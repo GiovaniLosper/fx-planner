@@ -1,6 +1,6 @@
 // The 3D side: renders whatever scene it is given. All planning rules live in core.js.
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js';
-import { PROPS, STAGE, TYPES, direction, isActive, particles } from './core.js';
+import { PROPS, STAGE, TYPES, cueAt, direction, isActive, markerAt, particles } from './core.js';
 
 const MARKER_COLORS = { actor: '#8fa8ff', crew: '#ffe066', camera: '#d6d9df' };
 const MAX = 6000;
@@ -77,9 +77,11 @@ export function createView(canvas, labels) {
 
   function gizmo(item, selected, bad, active) {
     const g = new THREE.Group(); g.position.set(item.x, 0, item.z); g.userData.id = item.id;
+    const worn = !!item.wearer;
     if (item.type) {
       const d = TYPES[item.type];
-      const puck = mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.2, 20), d.color, { emissive: d.color, emissiveIntensity: active ? .9 : .25 }); puck.position.y = 0.1; g.add(puck);
+      const puck = mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.2, 20), d.color, { emissive: d.color, emissiveIntensity: active ? .9 : .25 }); puck.position.y = 0.1; if (!worn) g.add(puck);
+      else { const pack = mesh(new THREE.SphereGeometry(.13, 12, 10), d.color, { emissive: d.color, emissiveIntensity: active ? .9 : .4 }); pack.position.set(0, 1.25, .27); g.add(pack); }
       if (d.hazard || item.type === 'rain' || selected) {
         const ring = new THREE.Mesh(new THREE.RingGeometry(item.radius - (selected ? .09 : .045), item.radius, 80), new THREE.MeshBasicMaterial({ color: bad ? '#ff6b70' : d.color, transparent: true, opacity: selected || active || bad ? .85 : .28, side: THREE.DoubleSide }));
         ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02; g.add(ring);
@@ -100,9 +102,21 @@ export function createView(canvas, labels) {
       }
     }
     if (selected) { const s = new THREE.Mesh(new THREE.RingGeometry(.5, .6, 40), new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide })); s.rotation.x = -Math.PI / 2; s.position.y = .03; g.add(s); }
-    const hit = new THREE.Mesh(new THREE.CylinderGeometry(.55, .55, item.type ? .8 : 2, 12), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = item.type ? .4 : 1; g.add(hit);
+    const hit = new THREE.Mesh(new THREE.CylinderGeometry(.55, .55, item.type ? .8 : 2, 12), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = item.type ? .4 : 1; if (!worn) g.add(hit); // so a worn hit never blocks dragging the person
     return g;
   }
+
+  // The dashed line and arrival dots for a person who moves.
+  function route(marker, selected) {
+    const g = new THREE.Group(), color = selected ? '#ffffff' : MARKER_COLORS[marker.kind];
+    const points = [marker, ...marker.path].map(p => new THREE.Vector3(p.x, .05, p.z));
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineDashedMaterial({ color, dashSize: .35, gapSize: .22 }));
+    line.computeLineDistances(); g.add(line);
+    for (const p of points) { const dot = new THREE.Mesh(new THREE.CircleGeometry(.14, 18), new THREE.MeshBasicMaterial({ color })); dot.rotation.x = -Math.PI / 2; dot.position.copy(p); g.add(dot); }
+    g.userData.route = true;
+    return g;
+  }
+  const where = (scene, item, time) => (item.type ? cueAt(scene, item, time) : markerAt(item, time));
 
   const orbit = { yaw: 0.35, pitch: 0.55, dist: 26 };
   let mode = 'orbit', tags = [];
@@ -127,7 +141,7 @@ export function createView(canvas, labels) {
     // Effects and people win over scenery, so a tree never traps what stands under it.
     pick(e) {
       aim(e);
-      const found = ray.intersectObjects(items.children, true).filter(h => !h.object.isLineSegments).map(h => { let o = h.object; while (o && !o.userData.id) o = o.parent; return o; }).filter(o => o && o.visible);
+      const found = ray.intersectObjects(items.children, true).filter(h => !h.object.isLine).map(h => { let o = h.object; while (o && !o.userData.id) o = o.parent; return o; }).filter(o => o && o.visible);
       return (found.find(o => !o.userData.scenery) ?? found[0])?.userData.id ?? null;
     },
     floor(e, anywhere = false) { aim(e); const p = ray.ray.intersectPlane(plane, new THREE.Vector3()); if (!p || (!anywhere && (Math.abs(p.x) > STAGE || Math.abs(p.z) > STAGE))) return null; return { x: Math.round(p.x * 10) / 10, z: Math.round(p.z * 10) / 10 }; },
@@ -136,13 +150,14 @@ export function createView(canvas, labels) {
       items.traverse(o => { o.geometry?.dispose(); o.material?.dispose?.(); });
       items.clear(); labels.replaceChildren(); tags = [];
       for (const item of scene.props) items.add(scenery(item, item.id === selected));
+      for (const m of scene.markers) if (m.path) items.add(route(m, m.id === selected));
       for (const item of [...scene.cues, ...scene.markers]) {
         const bad = badCues.has(item.id) || badMarkers.has(item.id), active = !!item.type && isActive(item, time);
-        items.add(gizmo(item, item.id === selected, bad, active));
+        const g = gizmo(item, item.id === selected, bad, active); g.userData.item = item; items.add(g);
         if (item.type && !active && item.id !== selected) continue;
         const el = document.createElement('span'); el.textContent = item.name;
         el.className = item.id === selected ? 'sel' : bad ? 'bad' : '';
-        labels.append(el); tags.push({ id: item.id, el, at: new THREE.Vector3(item.x, item.type ? .5 : 2.1, item.z) });
+        labels.append(el); tags.push({ id: item.id, item, el, at: new THREE.Vector3(item.x, item.type ? (item.wearer ? 2.55 : .5) : 2.1, item.z) });
       }
     },
     draw(scene, time) {
@@ -152,7 +167,10 @@ export function createView(canvas, labels) {
       place(scene);
       // Do not let the camera we are looking through block its own view.
       const own = mode === 'camera' ? scene.markers.find(m => m.kind === 'camera')?.id : null;
-      for (const g of items.children) g.visible = g.userData.id !== own;
+      for (const g of items.children) {
+        g.visible = !own || g.userData.id !== own;
+        if (g.userData.item) { const p = where(scene, g.userData.item, time); g.position.set(p.x, 0, p.z); }
+      }
       solid.begin(); glow.begin(); glowLight.intensity = 0;
       let brightest = 0;
       for (const cue of scene.cues) {
@@ -164,7 +182,7 @@ export function createView(canvas, labels) {
       }
       solid.end(); glow.end();
       renderer.render(world, camera);
-      for (const { id, el, at } of tags) { const p = at.clone().project(camera); el.hidden = p.z > 1 || id === own; el.style.left = `${(p.x + 1) * w / 2}px`; el.style.top = `${(1 - p.y) * h / 2}px`; }
+      for (const { id, item, el, at } of tags) { const now = where(scene, item, time); at.x = now.x; at.z = now.z; const p = at.clone().project(camera); el.hidden = p.z > 1 || id === own; el.style.left = `${(p.x + 1) * w / 2}px`; el.style.top = `${(1 - p.y) * h / 2}px`; }
     },
   };
 }

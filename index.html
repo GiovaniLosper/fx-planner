@@ -15,6 +15,10 @@
   <strong>FX Planner</strong>
   <input id="title" aria-label="Scene name" maxlength="60">
   <div class="actions">
+    <button id="undo" title="Undo (Cmd or Ctrl + Z)">Undo</button>
+    <button id="redo" title="Redo (Shift + Cmd or Ctrl + Z)">Redo</button>
+    <button id="show">Show call</button>
+    <button id="share">Share link</button>
     <button id="example">Load example</button>
     <button id="clear">Empty set</button>
     <button id="import">Import</button>
@@ -49,6 +53,7 @@
   <div class="transport">
     <button id="play" class="primary">Play</button>
     <button id="rewind">Rewind</button>
+    <button id="fold" aria-expanded="true" aria-controls="tracks">Hide timeline</button>
     <output id="clock">0.0 s</output>
     <label>Scene length <input id="length" type="number" min="5" max="300" step="1"> s</label>
   </div>
@@ -56,6 +61,13 @@
   <div id="tracks"></div>
   <p class="note">A planning and preview tool only. It does not control hardware, and ring sizes are whatever you enter, not safety standards.</p>
 </footer>
+<dialog id="call" aria-label="Show call">
+  <div class="callbar"><output id="call-clock"></output><button id="call-play" class="primary">Play</button><button id="call-restart">From the top</button><button id="call-close">Close</button></div>
+  <div class="callmain"><p id="call-word" aria-live="assertive"></p><p id="call-name"></p><p id="call-count"></p><p id="call-next"></p><p id="call-flags"></p></div>
+  <p id="call-running"></p><ol id="call-later"></ol>
+  <p class="note">Rehearsal display only. It fires nothing and controls no hardware.</p>
+</dialog>
+<dialog id="linkbox" aria-label="Share link"><form method="dialog"><p>Copy this link:</p><input id="link" readonly aria-label="Share link"><button>Close</button></form></dialog>
 <section id="sheet"></section>
 </body>
 </html>

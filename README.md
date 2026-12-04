@@ -11,10 +11,14 @@ Plan a special effects sequence in 3D before anyone sets foot on the floor: plac
 - Seven effects: squib hit, blood hit, fire, fireball, smoke or haze, rain and wind fan
 - Build the set with walls, doorways, trees, crates, barrels and cars, each resizable and rotatable (visual only: scenery does not block effects, wind or the standoff check)
 - A cue timeline you can play, scrub and retime by dragging
+- Give actors and crew timed moves, and attach squib or blood hits to the person wearing them
+- Undo and redo for edits
+- A show-call screen for rehearsals, with countdown, stand by and go (display only)
+- Share a scene as a link, with the scene stored in the link itself
 - Wind fans push the smoke, fire and rain in front of them
-- A standoff check that lists anyone inside a hazard ring, with distance and time
+- A standoff check that lists who is inside a hazard ring and when, following people as they move
 - Orbit, top-down and through-the-camera views
-- A printable cue sheet, plus scene export and import
+- A printable cue sheet with a floor plan, plus scene export and import
 
 > **Planning and preview only.** It does not control any hardware. Ring sizes are whatever you type in; they are not safety standards and do not replace a qualified effects supervisor or a risk assessment. The effects are visual impressions, not physics simulations.
 
@@ -35,13 +39,15 @@ See the [walkthrough](docs/WALKTHROUGH.md).
 |---|---|
 | `core.js` | Scene rules: validation, standoff check, wind and particle maths. No browser APIs, fully testable. |
 | `scene3d.js` | Draws the set and particles with three.js |
+| `plan.js` | Draws the floor plan for the printed sheet |
+| `share.js` | Packs a scene into a link and unpacks it safely |
 | `app.js` | Editing, timeline, playback and files |
 
 Particles are calculated from the time on the clock instead of being simulated frame by frame, so scrubbing backwards shows exactly what playing forwards showed. Scenes are saved in your browser's local storage. Imported files are validated and rebuilt field by field.
 
 ## Tested
 
-Logic tests with Node, and a scripted run in headless Chrome covering placing, dragging, playback, saving, printing and a phone-width layout. Not yet tried on a physical phone, Safari or Firefox.
+Logic tests with Node, and a scripted run in headless Chrome covering placing, dragging, undo, playback and a phone-width layout. Not yet tried on a physical phone, Safari or Firefox.
 
 ## Credits
 
