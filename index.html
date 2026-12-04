@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; img-src 'self' data:; media-src 'self' blob:; base-uri 'none'; form-action 'none'">
 <title>FX Planner | 3D effects previsualisation</title>
 <meta name="description" content="Place effects on a virtual set, time them on a cue timeline and preview the sequence in 3D.">
 <link rel="icon" href="data:,">
@@ -13,16 +13,27 @@
 <body>
 <header>
   <strong>FX Planner</strong>
+  <select id="scenes" aria-label="Saved scenes"></select>
   <input id="title" aria-label="Scene name" maxlength="60">
   <div class="actions">
     <button id="undo" title="Undo (Cmd or Ctrl + Z)">Undo</button>
     <button id="redo" title="Redo (Shift + Cmd or Ctrl + Z)">Redo</button>
+    <button id="sound" aria-pressed="false">Sound</button>
     <button id="show">Show call</button>
     <button id="share">Share link</button>
-    <button id="example">Load example</button>
-    <button id="clear">Empty set</button>
-    <button id="import">Import</button>
-    <button id="export">Export</button>
+    <details id="more"><summary>More</summary><div>
+      <button id="new">New scene</button>
+      <button id="copy">Duplicate scene</button>
+      <button id="delete" class="danger">Delete scene</button>
+      <hr>
+      <button id="example">Load example</button>
+      <button id="clear">Empty set</button>
+      <button id="import">Import file</button>
+      <button id="export">Export file</button>
+      <hr>
+      <button id="record">Record video</button>
+      <button id="print-all">Print all scenes</button>
+    </div></details>
     <button id="print" class="primary">Print cue sheet</button>
     <input id="file" type="file" accept="application/json,.json" hidden>
   </div>
@@ -32,7 +43,7 @@
     <h2>Effects</h2><div id="effects" class="tools two"></div>
     <h2>Scenery</h2><div id="scenery" class="tools two"></div>
     <h2>People and cameras</h2><div id="markers" class="tools two"></div>
-    <p class="hint">Pick one, then click the floor.</p>
+    <p class="hint">Pick one, then click the floor. Walls and doorways stop wind and smoke in the preview, but never clear a standoff warning.</p>
   </aside>
   <section class="viewport" aria-label="3D view of the set">
     <canvas id="view"></canvas>
@@ -42,6 +53,7 @@
       <button data-view="top" aria-pressed="false">Top</button>
       <button data-view="camera" aria-pressed="false">Through camera</button>
     </div>
+    <button id="stoprec" class="primary" hidden>Stop recording</button>
     <p id="status" role="status">Drag to orbit, scroll to zoom, drag an item to move it.</p>
   </section>
   <aside class="side">

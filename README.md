@@ -9,13 +9,15 @@ Plan a special effects sequence in 3D before anyone sets foot on the floor: plac
 ## What it does
 
 - Seven effects: squib hit, blood hit, fire, fireball, smoke or haze, rain and wind fan
-- Build the set with walls, doorways, trees, crates, barrels and cars, each resizable and rotatable (visual only: scenery does not block effects, wind or the standoff check)
+- Build the set with walls, doorways, trees, crates, barrels and cars, each resizable and rotatable (walls never clear a standoff warning, and other scenery blocks nothing)
 - A cue timeline you can play, scrub and retime by dragging
 - Give actors and crew timed moves, and attach squib or blood hits to the person wearing them
 - Undo and redo for edits
 - A show-call screen for rehearsals, with countdown, stand by and go (display only)
 - Share a scene as a link, with the scene stored in the link itself
-- Wind fans push the smoke, fire and rain in front of them
+- Keep up to 20 scenes in the browser and print them as one pack
+- Optional generated cue sounds, and video recording of the 3D view
+- Wind fans push the smoke, fire and rain in front of them, and walls and doorways stop wind and smoke
 - A standoff check that lists who is inside a hazard ring and when, following people as they move
 - Orbit, top-down and through-the-camera views
 - A printable cue sheet with a floor plan, plus scene export and import
@@ -39,6 +41,8 @@ See the [walkthrough](docs/WALKTHROUGH.md).
 |---|---|
 | `core.js` | Scene rules: validation, standoff check, wind and particle maths. No browser APIs, fully testable. |
 | `scene3d.js` | Draws the set and particles with three.js |
+| `library.js` | Keeps several saved scenes |
+| `sound.js` | Generates the cue sounds |
 | `plan.js` | Draws the floor plan for the printed sheet |
 | `share.js` | Packs a scene into a link and unpacks it safely |
 | `app.js` | Editing, timeline, playback and files |
@@ -47,7 +51,7 @@ Particles are calculated from the time on the clock instead of being simulated f
 
 ## Tested
 
-Logic tests with Node, and a scripted run in headless Chrome covering placing, dragging, undo, playback and a phone-width layout. Not yet tried on a physical phone, Safari or Firefox.
+Logic tests with Node, and a scripted run in headless Chrome covering placing, dragging, undo, playback, switching saved scenes, video recording and a phone-width layout. Not yet tried on a physical phone, Safari or Firefox.
 
 ## Credits
 

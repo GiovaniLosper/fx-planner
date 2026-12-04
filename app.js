@@ -1,9 +1,10 @@
 import { KINDS, MAX_MOVES, PROPS, STAGE, STANDBY, TYPES, addMove, callState, canMove, canWear, conflicts, createHistory, cueAt, cueSheet, exampleScene, isActive, makeCue, makeProp, markerAt, newId, parseScene, wearerOf } from './core.js';
+import { openLibrary } from './library.js';
 import { floorPlan } from './plan.js';
+import { playCue, setSound, soundOn, soundTrack, stopSounds } from './sound.js';
 import { decodeScene, encodeScene } from './share.js';
 
 const $ = s => document.querySelector(s);
-const KEY = 'fx-planner-scene';
 const h = (tag, props = {}, ...kids) => { const el = Object.assign(document.createElement(tag), props); el.append(...kids); return el; };
 const status = msg => { $('#status').textContent = msg; };
 
@@ -16,15 +17,21 @@ try {
   throw err;
 }
 
-function load() { try { return parseScene(JSON.parse(localStorage.getItem(KEY))); } catch { return exampleScene(); } }
-let scene = load(), selected = null, tool = null, time = 0, playing = false, last = 0, activeKey = '', dirty = true, moving = null;
-const history = createHistory();
+// A browser that refuses storage still works, it just forgets on reload.
+function storageOrMemory() {
+  try { localStorage.getItem('x'); return localStorage; }
+  catch { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }; }
+}
+const library = openLibrary(storageOrMemory());
+let recorder = null;
+let scene = library.current, selected = null, tool = null, time = 0, playing = false, last = 0, activeKey = '', dirty = true, moving = null;
+let history = createHistory();
 
 const find = id => scene.cues.find(c => c.id === id) || scene.markers.find(m => m.id === id) || scene.props.find(p => p.id === id);
 const listOf = item => (item.type ? scene.cues : Object.hasOwn(PROPS, item.kind) ? scene.props : scene.markers);
 const limit = list => (list === scene.cues ? 60 : list === scene.props ? 80 : 40);
 const round = v => Math.round(Math.min(STAGE, Math.max(-STAGE, v)) * 10) / 10;
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(scene)); } catch { status('This browser would not save the scene. Use Export to keep it.'); } };
+const save = () => { try { library.save(scene); } catch { status('This browser would not save the scene. Use Export to keep it.'); } };
 
 function dot(color) { const d = h('i', { className: 'dot' }); d.style.background = color; return d; }
 const toolButtons = [];
@@ -204,15 +211,18 @@ async function openShared() {
   const code = new URLSearchParams(location.hash.slice(1)).get('s');
   if (!code) return;
   window.history.replaceState(null, '', location.pathname + location.search);
-  try { setScene(await decodeScene(code)); status('Opened a shared scene. Undo returns to the one you had.'); }
-  catch (err) { status(err.message); }
+  try {
+    const shared = await decodeScene(code);
+    if (JSON.stringify(shared) === JSON.stringify(scene)) return status('That link is the scene you already have open.');
+    if (addScene(shared)) status('Opened the shared scene as a new one. Yours are in the list at the top.');
+  } catch (err) { status(err.message); }
 }
-function sheet() {
+function sheetFor(scene) {
   const row = (tag, cells) => h('tr', {}, ...cells.map(c => h(tag, { textContent: c })));
   const cues = cueSheet(scene), found = conflicts(scene);
   const where = c => { const w = wearerOf(scene, c); return w ? `worn by ${w.name}` : `${c.x}, ${c.z}`; };
   const routes = scene.markers.filter(m => m.path);
-  $('#sheet').replaceChildren(
+  return h('article', {},
     h('h1', { textContent: scene.title }), h('p', { textContent: 'Planning preview only. Distances were entered by the planner and are not safety standards.' }),
     h('table', {}, row('th', ['#', 'Time', 'Cue', 'Effect', 'Lasts', 'Ring', 'Position (x, z)']), ...cues.map((c, i) => row('td', [i + 1, `${c.t.toFixed(1)} s`, c.name, TYPES[c.type].label, `${c.duration} s`, `${c.radius} m`, where(c)]))),
     h('h3', { textContent: 'Floor plan' }), floorPlan(scene),
@@ -220,8 +230,11 @@ function sheet() {
     h('h3', { textContent: 'People inside hazard rings' }),
     found.length ? h('table', {}, row('th', ['Cue', 'Who', 'Distance', 'Ring', 'When']), ...found.map(f => row('td', [f.cue.name, f.marker.name, `${f.distance.toFixed(1)} m`, `${f.cue.radius} m`, `${f.from.toFixed(1)}–${f.to.toFixed(1)} s`]))) : h('p', { textContent: 'None.' }));
 }
+let printAll = false;
+function sheet() { $('#sheet').replaceChildren(...(printAll ? library.all() : [scene]).map(sheetFor)); }
 function render() {
   save(); $('#title').value = scene.title; inspector(); warnings(); timeline(); dirty = true;
+  scenePicker();
   $('#undo').disabled = !history.canUndo; $('#redo').disabled = !history.canRedo;
 }
 function changed() { history.record(scene); render(); }
@@ -231,16 +244,50 @@ function step(direction) {
   scene = next; moving = null; if (!find(selected)) selected = null;
   seek(time); render(); status(direction === 'undo' ? 'Undone.' : 'Redone.');
 }
-function seek(t) { time = Math.min(scene.length, Math.max(0, t)); head(); }
+function seek(t) { stopSounds(); time = Math.min(scene.length, Math.max(0, t)); head(); }
 function setPlaying(on) {
   playing = on; if (on && time >= scene.length) time = 0;
+  if (!on) stopSounds();
   $('#play').textContent = $('#call-play').textContent = on ? 'Pause' : 'Play';
 }
 function setScene(next) { scene = next; selected = null; setPlaying(false); seek(0); changed(); }
+function scenePicker() {
+  $('#scenes').replaceChildren(...library.list().map(s => h('option', { value: s.id, textContent: s.title })));
+  $('#scenes').value = library.id;
+}
+// Moving to another saved scene starts a fresh undo history, so undo never crosses scenes.
+function openScene(next) { stopRecording(); arm(null); history = createHistory(); setScene(next); }
+function addScene(next) { try { openScene(library.add(next)); return true; } catch (err) { status(err.message); return false; } }
+const blank = () => ({ version: 1, title: 'Untitled scene', length: 30, cues: [], markers: [], props: [] });
+
+// Video of the 3D view, from the start of the scene to its end. Labels are page text, so they are not in it.
+function record() {
+  if (recorder) return;
+  if (!window.MediaRecorder || !$('#view').captureStream) return status('This browser cannot record video.');
+  const type = ['video/mp4;codecs=avc1.4D401F,mp4a.40.2', 'video/mp4;codecs=avc1', 'video/webm;codecs=vp9,opus', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
+  const stream = $('#view').captureStream(30), track = soundTrack(), parts = [], name = scene.title.replace(/[^\w-]+/g, '-').toLowerCase();
+  if (track) stream.addTrack(track.clone());
+  setPlaying(false); seek(0);
+  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 8e6 });
+  rec.ondataavailable = e => parts.push(e.data);
+  rec.onstop = () => {
+    stream.getTracks().forEach(t => t.stop());
+    const a = h('a', { href: URL.createObjectURL(new Blob(parts, { type: rec.mimeType })), download: `${name}.${rec.mimeType.includes('mp4') ? 'mp4' : 'webm'}` });
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    status(`Video saved to your downloads${track ? ' with cue sounds' : ', without sound'}.`);
+  };
+  recorder = rec; rec.start(); setPlaying(true); $('#stoprec').hidden = false;
+  status('Recording. Keep this tab in front until the scene ends.');
+}
+function stopRecording() { if (!recorder) return; const r = recorder; recorder = null; $('#stoprec').hidden = true; r.stop(); setPlaying(false); }
 
 function tick(now) {
   const dt = Math.min(0.1, (now - last) / 1000 || 0); last = now;
-  if (playing) { time += dt; if (time >= scene.length) { time = scene.length; setPlaying(false); } head(); }
+  if (playing) {
+    const before = time; time = Math.min(scene.length, time + dt);
+    for (const cue of scene.cues) if (cue.t >= before && cue.t < time) playCue(cue);
+    head(); if (time >= scene.length) setPlaying(false);
+  }
   const key = scene.cues.filter(c => isActive(c, time)).map(c => c.id).join();
   if (dirty || key !== activeKey) {
     const found = conflicts(scene);
@@ -248,6 +295,7 @@ function tick(now) {
     activeKey = key; dirty = false;
   }
   view.draw(scene, time);
+  if (recorder && !playing) stopRecording(); // the end of the scene, or a pause
   requestAnimationFrame(tick);
 }
 
@@ -284,7 +332,7 @@ $('#undo').onclick = () => step('undo');
 $('#redo').onclick = () => step('redo');
 $('#play').onclick = () => setPlaying(!playing);
 // Calling from the top gets a lead-in, so a cue at zero still has a stand by.
-const fromTop = () => { setPlaying(false); time = -STANDBY; head(); };
+const fromTop = () => { setPlaying(false); stopSounds(); time = -STANDBY; head(); };
 $('#show').onclick = () => { arm(null); $('#call').showModal(); if (time <= 0 || time >= scene.length) fromTop(); else { setPlaying(false); head(); } $('#call-play').focus(); };
 $('#call-play').onclick = () => setPlaying(!playing);
 $('#call-restart').onclick = fromTop;
@@ -297,8 +345,19 @@ $('#rewind').onclick = () => { setPlaying(false); seek(0); };
 $('#scrub').oninput = e => { setPlaying(false); seek(e.target.valueAsNumber); };
 $('#length').onchange = e => { try { setScene(parseScene({ ...scene, length: e.target.valueAsNumber })); } catch (err) { status(err.message); } };
 $('#title').onchange = e => { scene.title = e.target.value.trim() || 'Untitled scene'; changed(); };
-$('#example').onclick = () => { if (confirm('Replace the current scene with the example?')) setScene(exampleScene()); };
-$('#clear').onclick = () => { if (confirm('Remove everything from the set?')) setScene({ version: 1, title: 'Untitled scene', length: 30, cues: [], markers: [], props: [] }); };
+$('#example').onclick = () => { if (confirm('Replace the current scene with the example? Undo brings it back.')) setScene(exampleScene()); };
+$('#clear').onclick = () => { if (confirm('Remove everything from the set?')) setScene(blank()); };
+$('#scenes').onchange = e => { const next = library.switchTo(e.target.value); if (next) openScene(next); };
+$('#new').onclick = () => { if (addScene(blank())) status('New empty scene. The others are in the list at the top.'); };
+$('#copy').onclick = () => { if (addScene({ ...structuredClone(scene), title: `${scene.title} copy`.slice(0, 60) })) status('Scene duplicated.'); };
+$('#delete').onclick = () => { if (confirm(`Delete the scene "${scene.title}"? This cannot be undone.`)) openScene(library.remove(blank())); };
+$('#record').onclick = record;
+$('#stoprec').onclick = stopRecording;
+$('#sound').onclick = () => { const on = !soundOn(); setSound(on); $('#sound').ariaPressed = String(on); status(on ? 'Cue sounds on. Press Play to hear them.' : 'Cue sounds off.'); };
+$('#print-all').onclick = () => { printAll = true; print(); };
+addEventListener('afterprint', () => { printAll = false; });
+// The More menu closes after a choice, an outside click or Escape.
+document.addEventListener('click', e => { if (!e.target.closest?.('summary')) $('#more').open = false; });
 $('#export').onclick = () => {
   const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(scene, null, 2)], { type: 'application/json' })), download: `${scene.title.replace(/[^\w-]+/g, '-').toLowerCase()}.json` });
   a.click(); URL.revokeObjectURL(a.href);
@@ -306,7 +365,7 @@ $('#export').onclick = () => {
 $('#import').onclick = () => $('#file').click();
 $('#file').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  try { if (f.size > 100000) throw new Error('That file is too large to be a scene.'); setScene(parseScene(JSON.parse(await f.text()))); status('Scene imported.'); }
+  try { if (f.size > 100000) throw new Error('That file is too large to be a scene.'); if (addScene(parseScene(JSON.parse(await f.text())))) status('Imported as a new scene.'); }
   catch (err) { status(err instanceof SyntaxError ? 'That file is not valid JSON.' : err.message); }
 };
 $('#print').onclick = () => print();
@@ -321,7 +380,8 @@ addEventListener('keydown', e => {
   if ((e.metaKey || e.ctrlKey) && (key === 'z' || key === 'y') && !e.target.closest?.('input:not([type=range]),textarea')) {
     e.preventDefault(); return step(key === 'y' || e.shiftKey ? 'redo' : 'undo');
   }
-  if (e.target.closest?.('input,select,textarea')) return;
+  if (e.key === 'Escape') $('#more').open = false;
+  if (e.target.closest?.('input,select,textarea,summary')) return;
   if (e.key === ' ' && !e.target.closest?.('button')) { e.preventDefault(); setPlaying(!playing); }
   else if (e.key === 'Escape') arm(null);
   else if (e.key.toLowerCase() === 'r' && !e.metaKey && !e.ctrlKey && find(selected) && 'heading' in find(selected)) { const item = find(selected); item.heading = (item.heading + 15) % 360; changed(); }

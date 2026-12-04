@@ -34,4 +34,6 @@ Drag a coloured block along the timeline, or focus it and use the left and right
 **Show call** opens a full-screen readout: the next cue, a countdown, **Stand by** at five seconds and **Go**. Press space to start or pause, Escape to leave. It is a display only.
 
 ## 7. Share it
-**Share link** copies a link that opens this scene. Nothing is uploaded: the scene travels inside the link. **Print cue sheet** produces a time-ordered table, a numbered floor plan, the moves and the standoff list. **Export** saves the scene as a file that **Import** can reopen.
+Keep several setups with **More**, then **New scene** or **Duplicate scene**, and pick between them at the top. **Print all scenes** makes one pack. Turn on **Sound** to hear cues, and use **Record video** to save the playback.
+
+**Share link** copies a link that opens this scene. Nothing is uploaded: the scene travels inside the link. **Print cue sheet** produces a time-ordered table, a numbered floor plan, the moves and the standoff list. **Export file** saves the scene, and **Import file** reopens it as a new one.

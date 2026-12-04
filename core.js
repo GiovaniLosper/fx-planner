@@ -200,14 +200,52 @@ export const cueSheet = scene => [...scene.cues].sort((a, b) => a.t - b.t || a.n
 
 export const direction = heading => ({ x: Math.sin(heading * Math.PI / 180), z: Math.cos(heading * Math.PI / 180) });
 
+export const doorSize = p => ({ gap: Math.min(1.2, p.width * 0.6), height: Math.min(2.2, p.height * 0.8) });
+
+// Walls and doorways as flat panels: end points on the floor, and the heights they fill.
+function panels(scene) {
+  const out = [];
+  for (const p of scene.props ?? []) {
+    if (p.kind !== 'wall' && p.kind !== 'doorway') continue;
+    const a = p.heading * Math.PI / 180, ux = Math.cos(a), uz = -Math.sin(a), w = p.width / 2;
+    const panel = (from, to, bottom = 0) => out.push({ x1: p.x + ux * from, z1: p.z + uz * from, x2: p.x + ux * to, z2: p.z + uz * to, bottom, top: p.height });
+    if (p.kind === 'wall') panel(-w, w);
+    else { const d = doorSize(p); panel(-w, -d.gap / 2); panel(d.gap / 2, w); panel(-d.gap / 2, d.gap / 2, d.height); }
+  }
+  return out;
+}
+
+// How far along the straight line from a to b the first panel at height y is, from 0 to 1, or null.
+function blockedAt(list, ax, az, bx, bz, y) {
+  let first = null;
+  for (const p of list) {
+    if (y < p.bottom || y > p.top) continue;
+    const rx = bx - ax, rz = bz - az, sx = p.x2 - p.x1, sz = p.z2 - p.z1, den = rx * sz - rz * sx;
+    if (Math.abs(den) < 1e-9) continue;
+    const t = ((p.x1 - ax) * sz - (p.z1 - az) * sx) / den, u = ((p.x1 - ax) * rz - (p.z1 - az) * rx) / den;
+    if (t > 0.001 && t <= 1 && u >= 0 && u <= 1 && (first === null || t < first)) first = t;
+  }
+  return first;
+}
+
+// Where drifting air from a source ends up: stopped just short of any panel in the way.
+function stopAtWalls(list, ax, az, x, y, z) {
+  const t = list.length ? blockedAt(list, ax, az, x, z, y) : null;
+  if (t === null) return [x, z];
+  const keep = Math.max(0, t - 0.25 / Math.hypot(x - ax, z - az));
+  return [ax + (x - ax) * keep, az + (z - az) * keep];
+}
+
 // Wind velocity at a point: every running fan pushes inside a 35 degree cone.
 export function windAt(scene, x, z, time) {
   let wx = 0, wz = 0;
+  const walls = panels(scene);
   for (const f of scene.cues) {
     if (f.type !== 'fan' || !isActive(f, time)) continue;
     const dx = x - f.x, dz = z - f.z, dist = Math.hypot(dx, dz), dir = direction(f.heading);
     if (dist > f.radius) continue;
     if (dist > 0.3 && (dx * dir.x + dz * dir.z) / dist < Math.cos(35 * Math.PI / 180)) continue;
+    if (blockedAt(walls, f.x, f.z, x, z, 0.9) !== null) continue;
     const push = 4 * f.intensity * (1 - 0.6 * dist / f.radius);
     wx += dir.x * push; wz += dir.z * push;
   }
@@ -248,6 +286,8 @@ export function particles(scene, cue, time, emit) {
   };
   const disc = (a, b, r) => [Math.cos(a * 6.283) * Math.sqrt(b) * r, Math.sin(a * 6.283) * Math.sqrt(b) * r];
   const drift = (age, grip) => [wind.x * age * grip, wind.z * age * grip];
+  const walls = panels(scene);
+  const air = (x, y, z, ...rest) => { const [px, pz] = stopAtWalls(walls, cue.x, cue.z, x, y, z); emit(px, y, pz, ...rest); };
 
   if (cue.type === 'fire') stream(420 * k, 1.1, (age, p, a, b, c) => {
     const [ox, oz] = disc(b, c, 0.9 * k * (1 - p)), [dx, dz] = drift(age, 0.45);
@@ -255,7 +295,7 @@ export function particles(scene, cue, time, emit) {
   });
   if (cue.type === 'smoke') stream(260 * k, 5, (age, p, a, b, c) => {
     const [ox, oz] = disc(b, c, 0.3 + age * 0.35), [dx, dz] = drift(age, 0.7), g = 0.62 + 0.2 * a;
-    emit(cue.x + ox + dx, 0.2 + age * (0.25 + 0.35 * c), cue.z + oz + dz, 0.5 + age * 0.45, [g, g, g * 1.05], 0.2 * (1 - p), false);
+    air(cue.x + ox + dx, 0.2 + age * (0.25 + 0.35 * c), cue.z + oz + dz, 0.5 + age * 0.45, [g, g, g * 1.05], 0.2 * (1 - p), false);
   });
   if (cue.type === 'rain') stream(900 * k, 0.9, (age, p, a, b, c) => {
     const [ox, oz] = disc(b, c, cue.radius), [dx, dz] = drift(age, 0.5);
@@ -265,7 +305,7 @@ export function particles(scene, cue, time, emit) {
     const dir = direction(cue.heading);
     stream(90 * k, 1.2, (age, p, a, b, c) => {
       const along = p * cue.radius, side = (b - 0.5) * along * 1.2;
-      emit(cue.x + dir.x * along + dir.z * side, 0.4 + c * 1.6, cue.z + dir.z * along - dir.x * side, 0.1, [0.45, 0.9, 0.75], 0.65 * (1 - p), true);
+      air(cue.x + dir.x * along + dir.z * side, 0.4 + c * 1.6, cue.z + dir.z * along - dir.x * side, 0.1, [0.45, 0.9, 0.75], 0.65 * (1 - p), true);
     });
   }
   if (cue.type === 'squib' || cue.type === 'blood') {
@@ -278,7 +318,7 @@ export function particles(scene, cue, time, emit) {
     if (!red) burst(1, 0.45, (age, p) => emit(cue.x, 1.2, cue.z, 1.8 * (1 - p) + 0.3, [1, 0.9, 0.65], 1 - p, true));
     if (!red) burst(40, 1.6, (age, p, a, b, c) => {
       const [ox, oz] = disc(a, b, 0.2 + age * 0.7);
-      emit(cue.x + ox, 1.2 + (c - 0.4) * age, cue.z + oz, 0.3 + age * 0.5, [0.6, 0.55, 0.48], 0.28 * (1 - p), false);
+      air(cue.x + ox, 1.2 + (c - 0.4) * age, cue.z + oz, 0.3 + age * 0.5, [0.6, 0.55, 0.48], 0.28 * (1 - p), false);
     });
   }
   if (cue.type === 'fireball') {
@@ -289,7 +329,7 @@ export function particles(scene, cue, time, emit) {
     });
     burst(110, cue.duration + 2.5, (age, p, a, b, c) => {
       const [ox, oz] = disc(a, b, 0.8 + age * 0.8), [dx, dz] = drift(age, 0.6);
-      if (age > 0.25) emit(cue.x + ox + dx, 1 + age * (0.8 + c), cue.z + oz + dz, 1 + age * 0.4, [0.17, 0.16, 0.16], 0.35 * (1 - p), false);
+      if (age > 0.25) air(cue.x + ox + dx, 1 + age * (0.8 + c), cue.z + oz + dz, 1 + age * 0.4, [0.17, 0.16, 0.16], 0.35 * (1 - p), false);
     });
   }
 }

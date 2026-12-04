@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { BACKUP, LIBRARY, MAX_SCENES, OLD, openLibrary } from '../library.js';
 import { decodeScene, encodeScene } from '../share.js';
 import { addMove, callState, conflicts, createHistory, cueSheet, exampleScene, isActive, makeCue, makeProp, markerAt, parseScene, particles, windAt } from '../core.js';
 
@@ -137,4 +138,59 @@ test('a scene survives a share link, and damaged links are refused', async () =>
   assert.deepEqual(await decodeScene(code), s);
   await assert.rejects(decodeScene(code.slice(0, 40)), /damaged/);
   await assert.rejects(decodeScene('!!!'), /damaged/);
+});
+
+const wall = extra => ({ ...makeProp('wall', 0, 0), width: 10, ...extra });
+const fanAt = (props) => ({ ...scene([{ ...makeCue('fan', 0, -4, 0), heading: 0, radius: 12, duration: 20 }]), props });
+
+test('walls stop wind, an open doorway lets it through, and turning a wall aside does too', () => {
+  assert.ok(windAt(fanAt([]), 0, 3, 1).z > 0);
+  assert.equal(windAt(fanAt([wall()]), 0, 3, 1).z, 0);
+  assert.ok(windAt(fanAt([wall({ heading: 90 })]), 1, 3, 1).z > 0);
+  assert.ok(windAt(fanAt([{ ...makeProp('doorway', 0, 0), width: 8 }]), 0, 3, 1).z > 0);
+  assert.equal(windAt(fanAt([{ ...makeProp('doorway', 0, 0), width: 8 }]), 2, 3, 1).z, 0);
+});
+
+test('low smoke stays on its side of a wall', () => {
+  const s = fanAt([wall({ height: 12 })]);
+  s.cues.push({ ...makeCue('smoke', 0, -1, 0), duration: 20 });
+  const points = frame(s, s.cues[1], 8);
+  assert.ok(points.length > 0);
+  assert.ok(points.every(p => Math.abs(p[0]) > 5 || p[2] < 0));
+});
+
+test('walls never clear a standoff warning', () => {
+  const s = { ...scene([{ ...makeCue('fireball', 0, -1), radius: 6 }], [person('a', 0, 1)]), props: [wall()] };
+  assert.equal(conflicts(s).length, 1);
+});
+
+const memory = (init = {}) => { const m = new Map(Object.entries(init)); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }; };
+
+test('the single saved scene becomes the first of the library', () => {
+  const lib = openLibrary(memory({ [OLD]: JSON.stringify({ ...exampleScene(), title: 'Mine' }) }));
+  assert.equal(lib.current.title, 'Mine');
+});
+
+test('scenes can be added, switched, removed and survive reopening', () => {
+  const store = memory(), lib = openLibrary(store);
+  lib.save(lib.current);
+  const firstId = lib.id;
+  lib.add({ ...exampleScene(), title: 'Two' });
+  assert.deepEqual(openLibrary(store).list().map(s => s.title), ['Warehouse ambush (example)', 'Two']);
+  assert.equal(openLibrary(store).current.title, 'Two');
+  assert.equal(lib.switchTo(firstId).title, 'Warehouse ambush (example)');
+  assert.equal(lib.remove(exampleScene()).title, 'Two');
+  assert.equal(lib.remove({ ...exampleScene(), title: 'Fresh' }).title, 'Fresh');
+  for (let i = 1; i < MAX_SCENES; i++) lib.add(exampleScene());
+  assert.throws(() => lib.add(exampleScene()), /Delete one/);
+});
+
+test('two tabs do not wipe each other, and unreadable data is backed up', () => {
+  const store = memory(), a = openLibrary(store); a.save(a.current);
+  const b = openLibrary(store); b.add({ ...exampleScene(), title: 'From B' });
+  a.save({ ...a.current, title: 'From A' });
+  assert.deepEqual(openLibrary(store).list().map(s => s.title), ['From A', 'From B']);
+  const broken = memory({ [LIBRARY]: 'not json' });
+  openLibrary(broken);
+  assert.equal(broken.getItem(BACKUP), 'not json');
 });

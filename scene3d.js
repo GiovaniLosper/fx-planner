@@ -1,6 +1,6 @@
 // The 3D side: renders whatever scene it is given. All planning rules live in core.js.
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js';
-import { PROPS, STAGE, TYPES, cueAt, direction, isActive, markerAt, particles } from './core.js';
+import { PROPS, STAGE, TYPES, cueAt, direction, doorSize, isActive, markerAt, particles } from './core.js';
 
 const MARKER_COLORS = { actor: '#8fa8ff', crew: '#ffe066', camera: '#d6d9df' };
 const MAX = 6000;
@@ -55,7 +55,7 @@ export function createView(canvas, labels) {
     const box = (bw, bh, bd, color, x, y, z) => add(new THREE.BoxGeometry(bw, bh, bd), color, x, y, z);
     if (item.kind === 'wall') box(w, h, d, '#3c4453', 0, h / 2, 0);
     if (item.kind === 'doorway') {
-      const gap = Math.min(1.2, w * .6), side = (w - gap) / 2, door = Math.min(2.2, h * .8);
+      const { gap, height: door } = doorSize(item), side = (w - gap) / 2;
       for (const s of [-1, 1]) box(side, h, d, '#4a4540', s * (gap + side) / 2, h / 2, 0);
       box(gap, h - door, d, '#4a4540', 0, door + (h - door) / 2, 0);
     }
